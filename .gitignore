@@ -1,0 +1,49 @@
+# Data — never commit raw or processed option data (large, proprietary)
+data/raw/
+data/processed/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env/
+
+# Results (regenerable from code)
+results/figures/*.png
+results/figures/*.pdf
+results/tables/*.csv
+results/tables/*.tex
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets / API keys
+.env
+*.key
+
+# Claude Code internals
+.claude/
+
+# Pytest cache
+.pytest_cache/
