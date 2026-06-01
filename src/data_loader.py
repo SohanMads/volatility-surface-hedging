@@ -248,3 +248,98 @@ def dte_to_years(expiration_date: str, as_of: Optional[datetime.date] = None) ->
     exp = datetime.date.fromisoformat(expiration_date)
     dte = (exp - as_of).days
     return max(dte / 365.0, 0.0)
+
+
+# ---------------------------------------------------------------------------
+# Historical chains (WRDS / OptionMetrics swap-in point)
+# ---------------------------------------------------------------------------
+
+# Canonical schema the rest of the pipeline expects from a historical loader.
+# Any real-data backend must return a DataFrame with (at least) these columns
+# so that surface.py, hedging_sim.py, and analysis.py work unchanged.
+HISTORICAL_CHAIN_COLUMNS = [
+    "date",          # observation (trade) date, 'YYYY-MM-DD'
+    "expiration",    # option expiration date, 'YYYY-MM-DD'
+    "strike",        # strike price (USD)
+    "option_type",   # 'call' or 'put'
+    "mid_price",     # (bid + ask) / 2 (USD)
+    "bid",
+    "ask",
+    "volume",
+    "open_interest",
+    "spot",          # underlying close on `date`
+    "r",             # risk-free rate (decimal, continuously compounded)
+    "q",             # dividend yield (decimal, continuously compounded)
+    "T",             # time to expiration in years on `date`
+]
+
+
+def load_historical_chains(
+    start: str,
+    end: str,
+    underlying: str = "SPY",
+    source: str = "optionmetrics",
+) -> pd.DataFrame:
+    """Load daily historical option chains for the longitudinal hedging study.
+
+    This is the real-data swap-in point for the experiment. yfinance only
+    returns point-in-time snapshots, so the runnable experiment in
+    ``src/hedging_sim.py`` uses Monte Carlo paths instead. To run the
+    *empirical* version of Vahamaa (2004) / Hull & White (2017), implement one
+    of the backends below so this returns a panel conforming to
+    :data:`HISTORICAL_CHAIN_COLUMNS`.
+
+    Suggested backends
+    ------------------
+    - ``optionmetrics`` (WRDS): query ``optionm.opprcd`` joined with
+      ``optionm.secprd`` for the underlying close, plus the WRDS zero-coupon
+      yield curve for ``r``. Academic gold standard; survivorship-bias free.
+      Use the ``wrds`` Python package:
+
+          import wrds
+          db = wrds.Connection(wrds_username=...)
+          opt = db.raw_sql(\"\"\"
+              SELECT date, exdate AS expiration, strike_price/1000.0 AS strike,
+                     cp_flag, best_bid AS bid, best_offer AS ask,
+                     volume, open_interest, impl_volatility
+              FROM optionm.opprcd
+              WHERE secid = %(secid)s AND date BETWEEN %(start)s AND %(end)s
+          \"\"\", params={...})
+
+    - ``orats`` : ORATS Data API (commercial). Pull the historical strikes
+      endpoint per date and concatenate.
+    - ``cboe`` : CBOE DataShop end-of-day option quotes (raw settlement data).
+
+    Once the panel is built, the rest of the pipeline is identical to the
+    Monte Carlo version: fit a :class:`src.surface.VolatilitySurface` per
+    ``date``, step the hedge forward across consecutive dates, and feed the
+    daily P&L to :mod:`src.analysis`.
+
+    Parameters
+    ----------
+    start, end : str
+        Date range, 'YYYY-MM-DD' inclusive.
+    underlying : str
+        Underlying ticker (default 'SPY').
+    source : str
+        Backend identifier: 'optionmetrics', 'orats', or 'cboe'.
+
+    Returns
+    -------
+    pd.DataFrame
+        Panel conforming to :data:`HISTORICAL_CHAIN_COLUMNS`.
+
+    Raises
+    ------
+    NotImplementedError
+        Always, until a backend is wired up. See the docstring for the
+        recommended WRDS/OptionMetrics query.
+    """
+    raise NotImplementedError(
+        "Historical chain loading requires a paid/academic data backend "
+        f"(requested source='{source}'). yfinance provides snapshots only. "
+        "See the docstring for the WRDS/OptionMetrics swap-in, or use the "
+        "Monte Carlo experiment in src.hedging_sim.run_experiment() for a "
+        "fully reproducible run. Expected output schema: "
+        f"{HISTORICAL_CHAIN_COLUMNS}."
+    )
